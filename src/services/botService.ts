@@ -1,6 +1,6 @@
 import P from "pino";
 import { Boom } from '@hapi/boom';
-import makeWASocket, { downloadMediaMessage, fetchLatestBaileysVersion, AuthenticationState, CacheStore, DisconnectReason, generateMessageIDV2, isJidNewsletter, proto, getAggregateVotesInPollMessage, BaileysEventEmitter, WAMessage, WAMessageKey, jidNormalizedUser } from 'baileys';
+import makeWASocket, { downloadMediaMessage, fetchLatestBaileysVersion, AuthenticationState, CacheStore, DisconnectReason, generateMessageIDV2, isJidNewsletter, proto, getAggregateVotesInPollMessage, BaileysEventEmitter, WAMessage, WAMessageKey, jidNormalizedUser, fetchLatestWaWebVersion } from 'baileys';
 import BaileysBottle from 'baileys-bottle-devstroupe';
 import NodeCache from '@cacheable/node-cache';
 import qrcode from 'qrcode-terminal';
@@ -166,7 +166,8 @@ export class SofiaBot implements ChatAdapter {
     const msgRetryCounterCache = new NodeCache() as CacheStore;
 
     // fetch latest version of WA Web
-    const { version, isLatest } = await fetchLatestBaileysVersion();
+    // const { version, isLatest } = await fetchLatestBaileysVersion();
+    const { version, isLatest } = await fetchLatestWaWebVersion();
     this.logger.info(`Using WhatsApp v${version.join('.')}, isLatest: ${isLatest}`);
 
     const { auth, store, _ds } = await this.bottle.createStore(BOTTLE_STORE_NAME);
