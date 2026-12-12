@@ -298,10 +298,38 @@ export class GoogleWorkspace {
   async listFolder(id: string): Promise<string> {
     const res = await this.call(() => this.api.drive.files.list({
       q: `'${id}' in parents and trashed = false`, fields: 'files(id,name,mimeType,webViewLink,modifiedTime,shortcutDetails(targetId,targetMimeType))', pageSize: 200,
-      orderBy: 'folder,name', supportsAllDrives: true, includeItemsFromAllDrives: true,
+      orderBy: 'folder,name', corpora: 'allDrives', supportsAllDrives: true, includeItemsFromAllDrives: true,
     }), id);
     const files = res.files ?? [];
     return files.length ? files.map(f => driveFileLine(f, formatDateTime)).join('\n') : '(empty folder)';
+  }
+
+  /**
+   * How much of her own Drive storage Sofia has used. This is the signed-in user's quota, not a shared drive's:
+   * shared drives have no per-drive limit, and files uploaded to them count against the uploader's quota shown here.
+   */
+  async quota(): Promise<string> {
+    const about = await this.call(() => this.api.drive.about.get({ fields: 'storageQuota,user(emailAddress)' }));
+    const q = about.storageQuota ?? {};
+    const gb = (n?: string | null) => n == null ? null : (Number(n) / 1024 ** 3).toFixed(1);
+    const used = gb(q.usage);
+    const limit = gb(q.limit);
+    const inDrive = gb(q.usageInDrive);
+    return `${about.user?.emailAddress ?? 'Your Drive'}: ${used ?? '?'} GB used${limit ? ` of ${limit} GB` : ' (no storage limit)'}${inDrive ? ` (${inDrive} GB in Drive files)` : ''}.`;
+  }
+
+  /** The shared drives Sofia is a member of, with their ids (a drive's root folder has the same id). */
+  async sharedDrives(): Promise<string> {
+    const drives: drive_v3.Schema$Drive[] = [];
+    let pageToken: string | undefined;
+    do {
+      const res = await this.call(() => this.api.drive.drives.list({ pageSize: 100, pageToken, fields: 'nextPageToken,drives(id,name)' }));
+      drives.push(...(res.drives ?? []));
+      pageToken = res.nextPageToken ?? undefined;
+    } while (pageToken);
+    return drives.length
+      ? drives.map(d => `${d.name} (${d.id})\nhttps://drive.google.com/drive/folders/${d.id}`).join('\n')
+      : 'You are not in any shared drives.';
   }
 
   /** Files whose name or contents match, across My Drive, shared drives and files shared with Sofia. */

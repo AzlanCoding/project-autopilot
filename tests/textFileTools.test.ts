@@ -52,6 +52,24 @@ test('fetch_url returns raw text up to the limit and says where to continue; non
   }
 });
 
+test('drive_file write defaults to her own Drive root, an explicit folder wins', async () => {
+  const creates: any[] = [];
+  const clients: any = {
+    drive: {
+      files: {
+        create: async (p: any) => { creates.push(p); return { data: { id: 'new1', name: p.requestBody.name, mimeType: p.requestBody.mimeType, modifiedTime: '2026-12-12T00:00:00Z' } }; },
+        get: async ({ fileId }: any) => ({ data: { id: fileId, name: 'Club', mimeType: 'application/vnd.google-apps.folder' } }),
+      },
+    },
+  };
+  const tool = createDriveFileTool(new GoogleWorkspace(undefined, clients));
+  await tool.invoke({ action: 'write', name: 'notes.md', content: '# Hi' });
+  assert.deepEqual(creates[0].requestBody.parents, ['root']);
+  const folderId = 'folderaaaaaaaaaaaaaaaaaaaa';
+  await tool.invoke({ action: 'write', name: 'notes.md', content: '# Hi', folder: folderId });
+  assert.deepEqual(creates[1].requestBody.parents, [folderId]);
+});
+
 test('drive_file edits only files read first and unchanged since, and saves the edited text', async () => {
   let content = '# Plan\n- Venue: TBC\n';
   let modified = '2026-10-25T00:00:00Z';

@@ -21,6 +21,8 @@ import { Sticker } from '../models/Sticker';
 import { StickerService } from './stickerService';
 import { Poll, PollVote } from '../models/Poll';
 import { PollService } from './pollService';
+import { DriveBookmark } from '../models/DriveBookmark';
+import { BookmarkService } from './bookmarkService';
 
 // Shown to the AI after a memory_write so it can clean up overlapping memories.
 const SIMILAR_MEMORY_TOP_K = 5;
@@ -38,6 +40,7 @@ export default class Store {
   user: UserService;
   stickers: StickerService;
   polls: PollService;
+  bookmarks: BookmarkService;
   private logger: Logger;
 
   ai_scheduled_task_runner?: (message: () => Promise<string>, modelOptions?: Partial<ResponseCreateParamsStreaming>, options?: ScheduledTaskRunOptions) => Promise<void>
@@ -59,6 +62,7 @@ export default class Store {
     this.user = new UserService(this);
     this.stickers = new StickerService(this, this.logger);
     this.polls = new PollService(this, this.logger);
+    this.bookmarks = new BookmarkService(this, this.logger);
   }
 
   async init() {
@@ -73,6 +77,7 @@ export default class Store {
     const StickerModel = Sticker.register(this.db);
     const PollModel = Poll.register(this.db);
     const PollVoteModel = PollVote.register(this.db);
+    const DriveBookmarkModel = DriveBookmark.register(this.db);
 
     // Optionally ensure they are available on sequelize.models with the same keys you expect
     this.db.models.AssignmentStore = AssignmentModel;
@@ -83,6 +88,7 @@ export default class Store {
     this.db.models.StickerStore = StickerModel;
     this.db.models.PollStore = PollModel;
     this.db.models.PollVoteStore = PollVoteModel;
+    this.db.models.DriveBookmarkStore = DriveBookmarkModel;
 
     // this.assignment = AssignmentModel as any; // Quick Fix
     // this.assessment = AssessmentModel as any; // Quic Fix
@@ -97,6 +103,7 @@ export default class Store {
     await StickerModel.sync({ alter: true });
     await PollModel.sync({ alter: true });
     await PollVoteModel.sync({ alter: true });
+    await DriveBookmarkModel.sync({ alter: true });
 
     this.assignment = new AssignmentService(this, this.logger);
     await this.assignment.initService();

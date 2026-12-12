@@ -5,7 +5,6 @@ import type { docs_v1, drive_v3, sheets_v4, slides_v1 } from 'googleapis';
 import { ExtendedDynamicStructuredTool } from '../utils/tool';
 import { googleFileLink, isDriveId, toGoogleLink } from '../utils/googleUrls';
 import { fetchPublic } from '../utils/safeFetch';
-import { GDG_SHARED_DRIVE_ID } from '../config/googleWorkspace';
 import type { ChatMedia } from './ai';
 import { GoogleWorkspace, MIME, OFFICE_TO_NATIVE } from './googleWorkspace';
 import { SlideCopyPlan, createSlideRequests, emptyPlaceholders, planSlideCopy, slideMoveIndex } from './slideCopy';
@@ -167,7 +166,7 @@ export function createWorkspaceWriteTools(ws: GoogleWorkspace, options: WriteToo
 
   const driveManage = new ExtendedDynamicStructuredTool({
     name: 'drive_manage',
-    description: 'Create, copy, move, rename, trash or convert files in Google Drive. New files go in the GDG shared drive unless a folder is given. "trash" moves a file to the trash (it can be restored for 30 days): confirm with the person first. "convert" makes a Google Doc/Sheet/Slides copy of a .docx/.xlsx/.pptx file (next to it, or in folder with name), so it can be edited; it copies and converts in one step, so don\'t copy the Office file first. The original stays as it is. "upload" saves an image or file into Drive as its own file: an img_N (generated, edited, icons, extracted), a WhatsApp media_id or a public link.',
+    description: 'Create, copy, move, rename, trash or convert files in Google Drive. New files go in your own Drive unless a folder is given. "trash" moves a file to the trash (it can be restored for 30 days): confirm with the person first. "convert" makes a Google Doc/Sheet/Slides copy of a .docx/.xlsx/.pptx file (next to it, or in folder with name), so it can be edited; it copies and converts in one step, so don\'t copy the Office file first. The original stays as it is. "upload" saves an image or file into Drive as its own file: an img_N (generated, edited, icons, extracted), a WhatsApp media_id or a public link.',
     schema: z.object({
       action: z.enum(['create', 'copy', 'move', 'rename', 'trash', 'convert', 'upload']).describe('[Required]'),
       url: z.string().optional().describe('[copy, move, rename, trash, convert] The file\'s link or id.'),
@@ -184,7 +183,7 @@ export function createWorkspaceWriteTools(ws: GoogleWorkspace, options: WriteToo
       const fields = 'id,name,mimeType,webViewLink,parents';
       if (action == 'create') {
         if (!type || !name) throw Error('create needs a type and a name.');
-        const parent = folderId ?? GDG_SHARED_DRIVE_ID ?? 'root';
+        const parent = folderId ?? 'root';
         const mimeType = { doc: MIME.doc, sheet: MIME.sheet, slides: MIME.slides, folder: MIME.folder }[type as 'doc'];
         const media = content && type == 'doc' ? { mimeType: 'text/markdown', body: content }
           : content && type == 'sheet' ? { mimeType: 'text/csv', body: content } : undefined;
@@ -197,7 +196,7 @@ export function createWorkspaceWriteTools(ws: GoogleWorkspace, options: WriteToo
         const upload = await uploadSource(source);
         const fileName = withExtension(name?.trim() || upload.fileName, upload.mime);
         const f = await ws.call(() => api().drive.files.create({
-          requestBody: { name: fileName, parents: [folderId ?? GDG_SHARED_DRIVE_ID ?? 'root'] },
+          requestBody: { name: fileName, parents: [folderId ?? 'root'] },
           media: { mimeType: upload.mime, body: Readable.from(upload.buffer) }, fields, supportsAllDrives: true,
         }));
         return done(f, 'Uploaded');

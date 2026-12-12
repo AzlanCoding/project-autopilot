@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { ExtendedDynamicStructuredTool } from '../utils/tool';
 import { fetchPublic } from '../utils/safeFetch';
 import { googleFileLink } from '../utils/googleUrls';
-import { GDG_SHARED_DRIVE_ID } from '../config/googleWorkspace';
 import { GoogleWorkspace } from './googleWorkspace';
 
 /**
@@ -174,14 +173,14 @@ export function createDriveFileTool(ws: GoogleWorkspace): ExtendedDynamicStructu
         replace_all: z.boolean().optional().describe('Replace every occurrence'),
       })).optional().describe('[edit] Replacements, applied in order.'),
       name: z.string().optional().describe('[write a new file] The file name with its extension, e.g. "agenda.md".'),
-      folder: z.string().optional().describe('[Optional for write] The folder for a new file, defaults to the GDG shared drive or your own Drive.'),
+      folder: z.string().optional().describe('[Optional for write] The folder for a new file, defaults to your own Drive.'),
       content: z.string().optional().describe('[write, append] The text.'),
     }),
     func: async (args) => {
       const { action, url, offset, limit, search, edits, name, folder, content } = args as any;
       if (action == 'write' && !url) {
         if (!name || content == null) throw Error('write needs name and content (or url to replace a file).');
-        const parent = folder ? (await ws.getFile(folder)).id! : GDG_SHARED_DRIVE_ID ?? 'root';
+        const parent = folder ? (await ws.getFile(folder)).id! : 'root';
         const mimeType = textMimeFor(name);
         // mimeType on the file too, so Drive keeps it as a plain file instead of converting it
         const f = await ws.call(() => api().drive.files.create({ requestBody: { name, mimeType, parents: [parent] }, media: { mimeType, body: Readable.from(Buffer.from(content, 'utf8')) }, fields, supportsAllDrives: true }));

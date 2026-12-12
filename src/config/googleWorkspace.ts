@@ -13,8 +13,5 @@ export const WORKSPACE_SCOPES = [
 ];
 export const WORKSPACE_ENABLED = fs.existsSync(WORKSPACE_TOKEN_PATH) && fs.existsSync(WORKSPACE_CLIENT_SECRET_PATH);
 
-/** The GDG on Campus shared drive, where new files go unless a folder is given (`pnpm google-auth` lists the ids). */
-export const GDG_SHARED_DRIVE_ID = process.env.GDG_SHARED_DRIVE_ID?.trim() || undefined;
-
 /** Model used for image search (`web_search_image`), which DeepSeek models don't support. */
 export const IMAGE_SEARCH_MODEL = process.env.IMAGE_SEARCH_MODEL || 'qwen3.8-flash';

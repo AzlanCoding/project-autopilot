@@ -803,7 +803,7 @@ export default class AI {
     if (WORKSPACE_ENABLED) {
       this.workspace = new GoogleWorkspace(this.logger);
       this.workspaceTools = [
-        ...createWorkspaceReadTools(this.workspace),
+        ...createWorkspaceReadTools(this.workspace, { bookmarks: this.db.bookmarks }),
         // WhatsApp images (by media_id) can be inserted once the chat tools are registered
         ...createWorkspaceWriteTools(this.workspace, { getChatMedia: id => this.chatAdapter!.getMedia(id), getImage: id => this.extractedImages.get(id) }),
         createDriveFileTool(this.workspace),

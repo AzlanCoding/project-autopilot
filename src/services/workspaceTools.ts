@@ -4,9 +4,11 @@ import { toModelImage } from '../utils/media';
 import { readPdfText } from '../utils/pdf';
 import { fetchPublic } from '../utils/safeFetch';
 import { GoogleWorkspace, MIME } from './googleWorkspace';
+import { googleFileLink } from '../utils/googleUrls';
 import { searchImages } from './imageSearch';
 import { isTextFile, numberLines } from './textFileTools';
 import { capText, sheetTabs, slidesText } from './workspaceFormat';
+import type { BookmarkService } from './bookmarkService';
 
 const url = (what = 'file') => z.string().describe(`[Required] The ${what}'s link (or file id), e.g. https://docs.google.com/document/d/<id>/edit`);
 
@@ -29,7 +31,7 @@ export async function viewImageUrl(link: string): Promise<ToolImageResult> {
 }
 
 /** Tools for reading Sofia's Google Workspace files, plus image search. Only added when Workspace is signed in. */
-export function createWorkspaceReadTools(ws: GoogleWorkspace): ExtendedDynamicStructuredTool[] {
+export function createWorkspaceReadTools(ws: GoogleWorkspace, options: { bookmarks?: BookmarkService } = {}): ExtendedDynamicStructuredTool[] {
   const readFile = new ExtendedDynamicStructuredTool({
     name: 'google_read_file',
     description: 'Read a Google Doc (as Markdown, every tab), Sheet (its tabs and first rows), Slides deck (each slide\'s text and speaker notes), Drive folder (its files), PDF or image in Drive, or a .docx/.xlsx/.pptx file (through a temporary Google copy). Use the structure tools (`docs_read_structure`, `sheets_read`, `slides_read`) before editing.',
@@ -190,6 +192,68 @@ export function createWorkspaceReadTools(ws: GoogleWorkspace): ExtendedDynamicSt
     func: async (args) => ws.directory((args as any).query),
   }, '{query?: string}');
 
-  return [readFile, docsStructure, sheetsRead, slidesRead, viewSlide, viewImage, readComments, search, imageSearch, directory];
+  const driveList = new ExtendedDynamicStructuredTool({
+    name: 'drive_list',
+    description: "List the files in a Google Drive folder: your own Drive's root by default, or any folder or shared drive you name (its link or id). Use list_shared_drives to find the shared drives you're in, and drive_bookmarks to save places you want to find again.",
+    schema: z.object({
+      folder: z.string().optional().describe("[Optional] The folder's or shared drive's link or id. Defaults to your own Drive's root."),
+    }),
+    func: async (args) => {
+      const { folder } = args as any;
+      const root = !folder || folder.trim() === 'root';
+      const id = root ? 'root' : (await ws.getFile(folder)).id!;
+      const list = await ws.listFolder(id);
+      return root ? `Your Drive (root):\n${list}` : list;
+    }
+  }, '{folder?: string}');
+
+  const sharedDrives = new ExtendedDynamicStructuredTool({
+    name: 'list_shared_drives',
+    description: "List the shared drives you're a member of (e.g. the club's), with their ids and links. A shared drive's root folder has the same id as the drive, so pass it to drive_list to see its contents, or save it with drive_bookmarks.",
+    schema: z.object({}),
+    func: async () => ws.sharedDrives(),
+  }, '{}');
+
+  const quota = new ExtendedDynamicStructuredTool({
+    name: 'drive_quota',
+    description: "How much of your own Google Drive storage you've used, and the limit.",
+    schema: z.object({}),
+    func: async () => ws.quota(),
+  }, '{}');
+
+  const bookmarks = new ExtendedDynamicStructuredTool({
+    name: 'drive_bookmarks',
+    description: 'Your saved Drive places (files, folders, shared drives) so you can find them again without searching. "save" bookmarks a link or id (give a name to label it), "list" shows what you saved, "remove" forgets one by id or name.',
+    schema: z.object({
+      action: z.enum(['save', 'list', 'remove']).describe('[Required]'),
+      url: z.string().optional().describe('[save] The file/folder/shared-drive link or id to bookmark.'),
+      name: z.string().optional().describe("[save] A label for it (defaults to its Drive name). [remove] Its name, if you don't have the id."),
+      id: z.string().optional().describe("[remove] The bookmark's Drive id."),
+    }),
+    func: async (args) => {
+      const { action, url, name, id } = args as any;
+      const svc = options.bookmarks;
+      if (!svc) throw Error('Bookmarks are not available here.');
+      if (action == 'save') {
+        if (!url) throw Error('save needs the link or id to bookmark.');
+        const file = await ws.getFile(url);
+        const kind = file.mimeType == MIME.folder ? (file.driveId && file.driveId == file.id ? 'drive' : 'folder') : 'file';
+        const saved = await svc.save({ id: file.id!, name: name?.trim() || file.name || file.id!, kind, link: file.webViewLink ?? googleFileLink(file.id!, file.mimeType), driveId: file.driveId ?? null });
+        return `Bookmarked "${saved.name}" (${saved.kind}): ${saved.link}`;
+      }
+      if (action == 'list') {
+        const all = await svc.list();
+        return all.length ? all.map(b => `${b.name} (${b.kind}, ${b.id})\n${b.link}`).join('\n') : 'No bookmarks yet. Save a place with drive_bookmarks action "save".';
+      }
+      if (action == 'remove') {
+        const target = id ?? name;
+        if (!target) throw Error("remove needs the bookmark's id or name.");
+        return await svc.remove(target) ? `Removed bookmark "${target}".` : `No bookmark "${target}".`;
+      }
+      throw Error(`Unknown action ${action}.`);
+    }
+  }, '{action: "save" | "list" | "remove", url?: string, name?: string, id?: string}');
+
+  return [readFile, docsStructure, sheetsRead, slidesRead, viewSlide, viewImage, readComments, search, driveList, sharedDrives, quota, bookmarks, imageSearch, directory];
 }
 

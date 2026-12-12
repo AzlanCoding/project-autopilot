@@ -162,6 +162,19 @@ test('trash never deletes, convert copies to a native file next to the original,
   await assert.rejects(tools.docs_edit.invoke({ url: docx.id, action: 'replace_text', find: 'a', replace: 'b' }), /can't be edited directly\. Convert it with drive_manage/);
 });
 
+test('drive_manage create and upload default to her own Drive root, an explicit folder wins', async () => {
+  let { tools, calls } = workspace({});
+  await tools.drive_manage.invoke({ action: 'create', type: 'doc', name: 'Notes' });
+  assert.match(last(calls)!, /^files\.create .*"parents":\["root"\]/);
+  await tools.drive_manage.invoke({ action: 'upload', source: 'img_1', name: 'pic' });
+  assert.match(last(calls)!, /^files\.create .*"parents":\["root"\]/);
+
+  const folder = { id: LONG('folder'), name: 'Club', mimeType: MIME.folder };
+  ({ tools, calls } = workspace({ [folder.id]: folder }));
+  await tools.drive_manage.invoke({ action: 'create', type: 'doc', name: 'Notes', folder: folder.id });
+  assert.ok(last(calls)!.includes(`"parents":["${folder.id}"]`));
+});
+
 test('upload saves a generated image or a file from the chat into Drive as its own file, named with its extension', async () => {
   const folder = { id: LONG('folder'), name: 'Event photos', mimeType: MIME.folder };
   let { tools, calls } = workspace({ [folder.id]: folder });

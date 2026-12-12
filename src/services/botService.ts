@@ -390,11 +390,11 @@ export class SofiaBot implements ChatAdapter {
                                 }
                                 let newMsg;
                                 if (firstMsg) {
-                                  newMsg = await this.sock!.sendMessage(msg.key.remoteJid!, { text: yieldState.content as string }, { quoted: replyMsg });
+                                  newMsg = await this.sendTextOrSticker(msg.key.remoteJid!, yieldState.content as string, { quoted: replyMsg });
                                   firstMsg = false;
                                 }
                                 else {
-                                  newMsg = await this.sock!.sendMessage(msg.key.remoteJid!, { text: yieldState.content as string })
+                                  newMsg = await this.sendTextOrSticker(msg.key.remoteJid!, yieldState.content as string);
                                 }
                                 lastMsgId = newMsg?.key.id as string | undefined;
                                 // A failed typing update mustn't end the reply after the message already went out
@@ -878,6 +878,31 @@ export class SofiaBot implements ChatAdapter {
     }
   }
 
+  /**
+   * Sends text, but when the whole message is just a sticker's history placeholder
+   * (`<WhatsApp Sticker media_id=...>`, how received stickers appear in her chat history), sends the sticker
+   * it names instead. Sofia sometimes copies that placeholder into her reply as text instead of calling
+   * send_sticker_gif, so this catches the echo before it goes out. Only a full match converts (a placeholder
+   * inside a longer message stays text), and an id that isn't a readable sticker falls back to the text so a
+   * reply is never lost.
+   */
+  private async sendTextOrSticker(jid: string, text: string, options?: { quoted?: WAMessage }) {
+    const sticker = /^<WhatsApp Sticker media_id=([A-Za-z0-9]+)(?: \(animated\))?>$/.exec(text.trim());
+    if (sticker) {
+      try {
+        const media = await this.getMedia(sticker[1]);
+        if (media.kind === 'sticker') {
+          // Baileys reads isAnimated from the WebP itself
+          return await this.sock!.sendMessage(jid, { sticker: media.buffer }, options);
+        }
+      }
+      catch (e) {
+        this.logger.warn(e, `Couldn't send the sticker for placeholder media_id=${sticker[1]}, sending the text instead`);
+      }
+    }
+    return await this.sock!.sendMessage(jid, { text }, options);
+  }
+
   public async sendMessage(id: string, text: string, label = true): Promise<void> {
     if (!this.sock) {
       throw Error("Bot is not connected.");
@@ -897,7 +922,7 @@ export class SofiaBot implements ChatAdapter {
       pushName: 'Sofia',
       broadcast: false,
     };
-    await this.sock.sendMessage(jid, { text }, label ? { quoted: replyMsg } : {});
+    await this.sendTextOrSticker(jid, text, label ? { quoted: replyMsg } : {});
   }
 
   /**

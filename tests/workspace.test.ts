@@ -5,6 +5,9 @@ import { columnLetter, docStructure, docTabLabel, docTabs, docToMarkdown, format
 import { isPrivateAddress, fetchPublic } from '../src/utils/safeFetch';
 import { imageResultsFromOutput } from '../src/services/imageSearch';
 import { GoogleWorkspace, MIME } from '../src/services/googleWorkspace';
+import { createWorkspaceReadTools } from '../src/services/workspaceTools';
+import { BookmarkService } from '../src/services/bookmarkService';
+import pino from 'pino';
 
 const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789';
 
@@ -270,4 +273,84 @@ test('Drive shortcuts open their target, from a link or a short link, and listin
   const { driveFileLine } = await import('../src/services/workspaceFormat');
   assert.equal(driveFileLine({ name: 'Proposal (shortcut)', mimeType: 'application/vnd.google-apps.shortcut', shortcutDetails: { targetMimeType: MIME.doc }, webViewLink: 'https://drive/x' }, String),
     '- "Proposal (shortcut)" (Shortcut to Google Doc) https://drive/x');
+});
+
+test('drive_quota, drive_list and list_shared_drives browse her own Drive and shared drives', async () => {
+  let listParams: any;
+  const clients: any = {
+    drive: {
+      about: { get: async () => ({ data: { user: { emailAddress: 'sofia@nyp-gdg.com' }, storageQuota: { limit: '10737418240', usage: '2147483648', usageInDrive: '1073741824' } } }) },
+      files: { list: async (p: any) => { listParams = p; return { data: { files: p.q.includes("'root' in parents") ? [{ id: 'f1', name: 'Notes', mimeType: MIME.doc, webViewLink: 'https://docs/x', modifiedTime: '2026-12-12T00:00:00Z' }] : [] } }; } },
+      drives: { list: async () => ({ data: { drives: [{ id: 'drive1', name: 'GDGoC NYP' }] } }) },
+    },
+  };
+  const tools = Object.fromEntries(createWorkspaceReadTools(new GoogleWorkspace(undefined, clients)).map(t => [t.name, t]));
+  assert.equal(await tools.drive_quota.invoke({}), 'sofia@nyp-gdg.com: 2.0 GB used of 10.0 GB (1.0 GB in Drive files).');
+  assert.match(await tools.drive_list.invoke({}) as string, /^Your Drive \(root\):\n- "Notes" \(Google Doc/);
+  // allDrives + the two flags so a shared-drive root doesn't silently come back empty
+  assert.equal(listParams.corpora, 'allDrives');
+  assert.equal(listParams.supportsAllDrives, true);
+  assert.equal(listParams.includeItemsFromAllDrives, true);
+  assert.match(await tools.list_shared_drives.invoke({}) as string, /GDGoC NYP \(drive1\)\nhttps:\/\/drive\.google\.com\/drive\/folders\/drive1/);
+});
+
+test('drive_quota shows no limit when Drive is unlimited, and drive_list takes a folder', async () => {
+  const folderId = 'folder1'.padEnd(30, 'a');
+  const clients: any = {
+    drive: {
+      about: { get: async () => ({ data: { user: { emailAddress: 'sofia@nyp-gdg.com' }, storageQuota: { usage: '5368709120' } } }) },
+      files: {
+        get: async ({ fileId }: any) => ({ data: { id: fileId, name: 'Events', mimeType: MIME.folder } }),
+        list: async ({ q }: any) => ({ data: { files: q.includes(`'${folderId}' in parents`) ? [{ id: 'f2', name: 'Run sheet', mimeType: MIME.sheet, webViewLink: 'https://sheets/x' }] : [] } }),
+      },
+    },
+  };
+  const tools = Object.fromEntries(createWorkspaceReadTools(new GoogleWorkspace(undefined, clients)).map(t => [t.name, t]));
+  assert.equal(await tools.drive_quota.invoke({}), 'sofia@nyp-gdg.com: 5.0 GB used (no storage limit).');
+  assert.match(await tools.drive_list.invoke({ folder: folderId }) as string, /- "Run sheet" \(Google Sheet/);
+});
+
+test('drive_bookmarks saves a drive/folder/file with the right kind, lists and removes', async () => {
+  const saved: any[] = [];
+  const svc: any = {
+    save: async (b: any) => { saved.push(b); return b; },
+    list: async () => saved,
+    remove: async (t: string) => { const i = saved.findIndex(s => s.id === t || s.name === t); if (i < 0) return false; saved.splice(i, 1); return true; },
+  };
+  const driveId = 'drive1'.padEnd(30, 'a');
+  const folderId = 'folder1'.padEnd(30, 'a');
+  const fileId = 'file1'.padEnd(30, 'a');
+  const files: any = {
+    [driveId]: { id: driveId, name: 'GDGoC NYP', mimeType: MIME.folder, driveId, webViewLink: `https://drive.google.com/drive/folders/${driveId}` },
+    [folderId]: { id: folderId, name: 'Events', mimeType: MIME.folder, driveId, webViewLink: `https://drive.google.com/drive/folders/${folderId}` },
+    [fileId]: { id: fileId, name: 'Budget', mimeType: MIME.sheet, webViewLink: `https://docs.google.com/spreadsheets/d/${fileId}/edit` },
+  };
+  const clients: any = { drive: { files: { get: async ({ fileId: id }: any) => ({ data: files[id] }) } } };
+  const tools = Object.fromEntries(createWorkspaceReadTools(new GoogleWorkspace(undefined, clients), { bookmarks: svc }).map(t => [t.name, t]));
+  await tools.drive_bookmarks.invoke({ action: 'save', url: driveId });
+  await tools.drive_bookmarks.invoke({ action: 'save', url: folderId, name: 'Events folder' });
+  await tools.drive_bookmarks.invoke({ action: 'save', url: fileId });
+  assert.deepEqual(saved.map(s => [s.name, s.kind]), [['GDGoC NYP', 'drive'], ['Events folder', 'folder'], ['Budget', 'file']]);
+  assert.match(await tools.drive_bookmarks.invoke({ action: 'list' }) as string, new RegExp(`GDGoC NYP \\(drive, ${driveId}\\)`));
+  assert.match(await tools.drive_bookmarks.invoke({ action: 'remove', id: fileId }) as string, /Removed bookmark/);
+  assert.equal(saved.length, 2);
+  await assert.rejects(tools.drive_bookmarks.invoke({ action: 'save' }), /save needs the link or id/);
+});
+
+test('BookmarkService saves, lists alphabetically, and removes by id or name', async () => {
+  const rows = new Map<string, any>();
+  const store: any = { db: { models: { DriveBookmarkStore: {
+    upsert: async (v: any) => { const row = { ...v, async destroy() { rows.delete(v.id); } }; rows.set(v.id, row); return [row, true]; },
+    findAll: async () => [...rows.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    findByPk: async (id: string) => rows.get(id) ?? null,
+    findOne: async ({ where }: any) => [...rows.values()].find(r => r.name === where.name) ?? null,
+  } } } };
+  const svc = new BookmarkService(store, pino({ level: 'silent' }));
+  await svc.save({ id: 'd1', name: 'Club drive', kind: 'drive', link: 'https://drive/d1', driveId: 'd1' });
+  await svc.save({ id: 'f1', name: 'Budget', kind: 'file', link: 'https://docs/f1' });
+  assert.deepEqual((await svc.list()).map(b => b.name), ['Budget', 'Club drive']);
+  assert.equal(await svc.remove('Budget'), true);
+  assert.equal(await svc.remove('d1'), true);
+  assert.equal(await svc.remove('nope'), false);
+  assert.equal((await svc.list()).length, 0);
 });

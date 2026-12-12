@@ -5,7 +5,7 @@
  *   Needs the Desktop OAuth client JSON at assets/workspace_client_secret.json (WORKSPACE_CLIENT_SECRET_PATH).
  *   Opens a sign-in link; sign in as Sofia. If the browser can't reach this machine (e.g. over SSH), paste the address
  *   it ends up on (http://127.0.0.1:.../?code=...) here instead.
- *   --check  Only tests the saved token: shows the account, its shared drives and their ids (for GDG_SHARED_DRIVE_ID).
+ *   --check  Only tests the saved token: shows the account, its shared drives and their ids (Sofia can bookmark these).
  */
 import 'dotenv/config';
 import * as fs from 'fs';
@@ -61,7 +61,7 @@ async function check() {
   console.log(`\nSigned in as ${about.user?.displayName} <${about.user?.emailAddress}>`);
   const drives = (await drive.drives.list({ pageSize: 100 })).data.drives ?? [];
   console.log(drives.length
-    ? `\nShared drives (set GDG_SHARED_DRIVE_ID to the club's):\n${drives.map(d => `  ${d.name}: ${d.id}`).join('\n')}`
+    ? `\nShared drives (Sofia can bookmark these with drive_bookmarks):\n${drives.map(d => `  ${d.name}: ${d.id}`).join('\n')}`
     : '\nNo shared drives (that\'s fine if the club uses a shared folder, it shows up in Sofia\'s "Shared with me").');
 }
 

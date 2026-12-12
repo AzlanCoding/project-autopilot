@@ -137,3 +137,36 @@ test('files are sent as photos when they are PNG or JPEG, everything else as doc
     { jid: '123@g.us', document: 'buf', mimetype: 'image/gif', fileName: 'party.gif', image: undefined },
   ]);
 });
+
+test('a whole-message sticker placeholder is sent as the sticker, anything else as text', async () => {
+  const bot = setup();
+  const sent: any[] = [];
+  bot.sock = { sendMessage: async (jid: string, content: any, options?: any) => { sent.push({ jid, ...content, options }); return { key: { id: 'sent1' } }; } } as any;
+  const stickerBuf = Buffer.from('webp');
+  (bot as any).getMedia = async (id: string) => {
+    if (id == 'STK1') return { buffer: stickerBuf, mime: 'image/webp', kind: 'sticker' };
+    if (id == 'IMG1') return { buffer: stickerBuf, mime: 'image/jpeg', kind: 'image' };
+    throw Error('not found');
+  };
+  const send = (text: string, options?: any) => (bot as any).sendTextOrSticker('123@g.us', text, options);
+
+  // Both placeholder forms become the sticker, and the quoted option is passed through
+  await send('<WhatsApp Sticker media_id=STK1>', { quoted: { key: { id: 'q' } } });
+  await send('<WhatsApp Sticker media_id=STK1 (animated)>');
+  assert.deepEqual(sent.map(s => s.sticker), [stickerBuf, stickerBuf]);
+  assert.deepEqual(sent[0].options, { quoted: { key: { id: 'q' } } });
+
+  // A placeholder inside a longer message, an unreadable id, a non-sticker, and plain text all stay text
+  sent.length = 0;
+  await send('here you go <WhatsApp Sticker media_id=STK1>');
+  await send('<WhatsApp Sticker media_id=NOPE>');
+  await send('<WhatsApp Sticker media_id=IMG1>');
+  await send('plain hello');
+  assert.deepEqual(sent.map(s => s.text), [
+    'here you go <WhatsApp Sticker media_id=STK1>',
+    '<WhatsApp Sticker media_id=NOPE>',
+    '<WhatsApp Sticker media_id=IMG1>',
+    'plain hello',
+  ]);
+  assert.equal(sent.every(s => s.sticker === undefined), true);
+});
