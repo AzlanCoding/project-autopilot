@@ -27,7 +27,7 @@ sends stickers, GIFs and polls, messages other chats, and schedules tasks for he
 her features (see `notes/sofia-personality.md` and the system prompt).
 
 - **Runtime:** Node 24, TypeScript compiled with `tsc` to `dist/` (CommonJS). pnpm.
-- **WhatsApp:** [Baileys](https://github.com/WhiskeySockets/Baileys) `7.0.0-rc14`, with `baileys-bottle-devstroupe` storing the
+- **WhatsApp:** [Baileys](https://github.com/WhiskeySockets/Baileys) `7.2.1`, with `baileys-bottle-devstroupe` storing the
   session and messages in PostgreSQL (`BAILEYS_BOTTLE_SQL_DATABASE_URL`).
 - **Models:** Alibaba Model Studio through the `openai` SDK on its OpenAI compatible endpoint (`MODELSTUDIO_BASE_URL`).
   Sofia's chats can instead go to another Responses API provider (`CHAT_BASE_URL` / `CHAT_API_KEY`, e.g. DeepSeek);

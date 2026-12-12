@@ -79,6 +79,10 @@ test('polls show in the chat history with their poll_id and options', () => {
     '<WhatsApp Poll poll_id=ABC (pick one)> "Lunch?" Options: Mac | Sushi');
   assert.equal(describeContent({ pollCreationMessage: { name: 'Free when?', selectableOptionsCount: 0, options: [{ optionName: 'Mon' }, { optionName: 'Tue' }] } }, 'XYZ'),
     '<WhatsApp Poll poll_id=XYZ (pick any number)> "Free when?" Options: Mon | Tue');
+  assert.equal(describeContent({ pollCreationMessageV5: { name: 'Lunch?', selectableOptionsCount: 1, options: [{ optionName: 'Mac' }] } }, 'V5'),
+    '<WhatsApp Poll poll_id=V5 (pick one)> "Lunch?" Options: Mac');
+  assert.equal(describeContent({ pollCreationMessageV6: { name: 'Free when?', selectableOptionsCount: 0, options: [{ optionName: 'Mon' }, { optionName: 'Tue' }] } }, 'V6'),
+    '<WhatsApp Poll poll_id=V6 (pick any number)> "Free when?" Options: Mon | Tue');
 });
 
 test('send_poll sends to the current chat, and read_poll shows the votes', async () => {

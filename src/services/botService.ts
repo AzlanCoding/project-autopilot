@@ -1,6 +1,6 @@
 import P from "pino";
 import { Boom } from '@hapi/boom';
-import makeWASocket, { downloadMediaMessage, fetchLatestBaileysVersion, AuthenticationState, CacheStore, DisconnectReason, generateMessageIDV2, isJidNewsletter, proto, getAggregateVotesInPollMessage, BaileysEventEmitter, WAMessage, WAMessageKey, jidNormalizedUser, fetchLatestWaWebVersion } from 'baileys';
+import makeWASocket, { downloadMediaMessage, fetchLatestBaileysVersion, AuthenticationState, CacheStore, DisconnectReason, generateMessageIDV2, isJidNewsletter, proto, BaileysEventEmitter, WAMessage, WAMessageKey, jidNormalizedUser } from 'baileys';
 import BaileysBottle from 'baileys-bottle-devstroupe';
 import NodeCache from '@cacheable/node-cache';
 import qrcode from 'qrcode-terminal';
@@ -28,8 +28,8 @@ const GROUP_INFO_TTL_MS = 10 * 60 * 1000;
  * Text shown to Sofia for a message. Media get a `media_id` (the WhatsApp message id) she can pass to `view_media`,
  * e.g. `<WhatsApp Image media_id=3EB0...> caption`. Returns undefined for messages without text or supported media.
  */
-/** The poll in a message, if it is one (WhatsApp has three versions of poll messages). */
-export const pollOf = (m?: proto.IMessage | null) => m?.pollCreationMessage || m?.pollCreationMessageV2 || m?.pollCreationMessageV3;
+/** The poll in a message, if it is one (WhatsApp has five versions of poll messages; V4 wraps a future version). */
+export const pollOf = (m?: proto.IMessage | null) => m?.pollCreationMessage || m?.pollCreationMessageV2 || m?.pollCreationMessageV3 || m?.pollCreationMessageV5 || m?.pollCreationMessageV6;
 /** A document (PDF, Office file...), sent with or without a caption (which WhatsApp wraps in another message). */
 export const documentOf = (m?: proto.IMessage | null) => m?.documentMessage || m?.documentWithCaptionMessage?.message?.documentMessage;
 
@@ -166,8 +166,7 @@ export class SofiaBot implements ChatAdapter {
     const msgRetryCounterCache = new NodeCache() as CacheStore;
 
     // fetch latest version of WA Web
-    // const { version, isLatest } = await fetchLatestBaileysVersion();
-    const { version, isLatest } = await fetchLatestWaWebVersion();
+    const { version, isLatest } = await fetchLatestBaileysVersion();
     this.logger.info(`Using WhatsApp v${version.join('.')}, isLatest: ${isLatest}`);
 
     const { auth, store, _ds } = await this.bottle.createStore(BOTTLE_STORE_NAME);
