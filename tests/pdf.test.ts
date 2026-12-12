@@ -124,7 +124,7 @@ test('read_pdf and view_pdf_page read WhatsApp PDFs, other media is pointed to t
   const ai = new AI({} as any, pino({ level: 'silent' }));
   ai.registerChatTools({
     sendMessage: async () => { }, sendStickerGif: async () => { }, listGroups: async () => [], getGroupInfo: async () => { throw Error('unused'); }, sendFile: async () => { },
-    loadChatById: async () => [], sendPoll: async () => 'unused', getPollResults: async () => null,
+    loadChatById: async () => [], searchMessages: async () => [], sendPoll: async () => 'unused', getPollResults: async () => null,
     getMedia: async (id: string) => media[id],
   });
   assert.equal(await ai.readPdfTool!.invoke({ source: 'DOC1' }), 'checklist.pdf (1 page)\n\n--- Page 1 ---\nLogistics checklist');
@@ -145,7 +145,7 @@ test('send_file sends a PDF page as an image or the PDF itself, and extract_imag
   const ai = new AI({} as any, pino({ level: 'silent' }));
   ai.registerChatTools({
     sendMessage: async () => { }, sendStickerGif: async () => { }, listGroups: async () => [], getGroupInfo: async () => { throw Error('unused'); },
-    loadChatById: async () => [], sendPoll: async () => 'unused', getPollResults: async () => null,
+    loadChatById: async () => [], searchMessages: async () => [], sendPoll: async () => 'unused', getPollResults: async () => null,
     getMedia: async () => ({ buffer: pdf, mime: 'application/pdf', kind: 'document', fileName: 'poster.pdf' }),
     sendFile: async (id: string, f: any) => { sent.push({ id, mime: f.mime, fileName: f.fileName, caption: f.caption }); },
   });

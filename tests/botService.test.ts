@@ -170,3 +170,26 @@ test('a whole-message sticker placeholder is sent as the sticker, anything else 
   ]);
   assert.equal(sent.every(s => s.sticker === undefined), true);
 });
+
+test('searchMessages filters by text, sender and time, dedupes, newest first', async () => {
+  const bot = setup();
+  bot.sock = { user: { id: '6599999999:1@s.whatsapp.net', lid: '100000000000099:1@lid' } } as any;
+  bot.store = {} as any;
+  const mary = { id: 'u-mary', whatsapp_jid: '6590000001@s.whatsapp.net' };
+  (bot.db as any).user.findAll = async () => [mary];
+  (bot.db as any).user.findById = async (id: string) => id == 'u-mary' ? mary : null;
+  const m = (id: string, user: string | null, time: number, text: string): any => ({ id, user, time, text });
+  (bot as any).loadChatById = async (id: string) => id == 'u-mary' ? [
+    m('a', '6590000001@s.whatsapp.net', 100, 'the test is Friday'),
+    m('a', '6590000001@s.whatsapp.net', 100, 'the test is Friday'), // same message under the lid jid too
+    m('b', 'AI', 200, 'Friday! bring a calculator'),
+    m('c', '6590000001@s.whatsapp.net', 300, 'lunch?'),
+  ] : [];
+  (bot as any).listGroups = async () => [{ id: '123@g.us', name: 'IT2504' }];
+  (bot as any).loadChat = async (jid: string) => jid == '123@g.us' ? [m('d', '6590000001@s.whatsapp.net', 400, 'test in group')] : [];
+
+  assert.deepEqual((await bot.searchMessages({ text: 'test' })).map(h => h.id), ['d', 'a']); // deduped, newest first
+  assert.deepEqual((await bot.searchMessages({ user: 'u-mary' })).map(h => h.id), ['d', 'c', 'a']); // not Sofia's 'b'
+  assert.deepEqual((await bot.searchMessages({ from: 200, to: 300 })).map(h => h.id), ['c', 'b']);
+  await assert.rejects(bot.searchMessages({ user: 'nope' }), /Unknown user with id nope/);
+});

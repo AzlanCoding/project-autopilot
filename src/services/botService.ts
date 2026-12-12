@@ -10,7 +10,7 @@ import { BufferSystem } from './bufferSystem';
 import { decideGroupReply, DecisionMsg, ReplyDecision } from './replyDecision';
 import type Store from "./store";
 import type AI from "./ai";
-import type { ChatAdapter, ChatMedia, GroupInfo, GroupParticipantInfo, OutgoingFile } from "./ai";
+import type { ChatAdapter, ChatMedia, GroupInfo, GroupParticipantInfo, OutgoingFile, SearchMessageHit } from "./ai";
 import { PDF_MAX_BYTES } from "../utils/pdf";
 import { chatContext } from './chatContext';
 import { toUnixSeconds } from '../utils/common';
@@ -976,6 +976,49 @@ export class SofiaBot implements ChatAdapter {
     }
     const lid = await this.sock?.signalRepository.lidMapping.getLIDForPN(user.whatsapp_jid);
     return this.loadChat(lid || user.whatsapp_jid, user.whatsapp_jid);
+  }
+
+  /**
+   * Searches every chat Sofia has (1-to-1 with known users, and her groups) by text, sender and/or time range.
+   * Reuses loadChat so mentions are turned into names and timestamps normalized, and dedupes messages stored
+   * under both a phone number and a lid jid. Hits carry jids internally; the tool shows names only.
+   */
+  public async searchMessages({ text, user, from, to, limit = 30 }: { text?: string, user?: string, from?: number, to?: number, limit?: number }): Promise<SearchMessageHit[]> {
+    if (!this.sock || !this.store) {
+      throw Error("Bot is not connected.");
+    }
+    let userJid: string | null = null;
+    if (user) {
+      const u = await this.db.user.findById(user);
+      if (!u) {
+        throw Error(`Unknown user with id ${user}`);
+      }
+      userJid = this.parseJid(u.whatsapp_jid);
+    }
+    const needle = text?.toLowerCase();
+    const hits: SearchMessageHit[] = [];
+    const seen = new Set<string>();
+    const consider = (chat: string, messages: PreProccessChatMsg[]) => {
+      for (const m of messages) {
+        if (m.text == null) continue;
+        if (needle && !m.text.toLowerCase().includes(needle)) continue;
+        if (userJid && this.parseJid(m.user) !== userJid) continue;
+        if (from != null && m.time < from) continue;
+        if (to != null && m.time > to) continue;
+        if (m.id) {
+          if (seen.has(m.id)) continue;
+          seen.add(m.id);
+        }
+        hits.push({ id: m.id, time: m.time, text: m.text, user: m.user ?? null, chat });
+      }
+    };
+    for (const u of await this.db.user.findAll()) {
+      consider(u.whatsapp_jid, await this.loadChatById(u.id));
+    }
+    for (const g of await this.listGroups()) {
+      consider(g.id, await this.loadChat(g.id));
+    }
+    return hits.sort((a, b) => b.time - a.time).slice(0, limit);
   }
 }
 

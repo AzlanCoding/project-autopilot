@@ -13,7 +13,7 @@ import 'dotenv/config';
 import fs from 'fs';
 import readline from 'readline';
 import pino from 'pino';
-import AI, { ChatAdapter, ChatMedia, GroupInfo, OutgoingFile, describeBuiltinToolCall } from './src/services/ai';
+import AI, { ChatAdapter, ChatMedia, GroupInfo, OutgoingFile, SearchMessageHit, describeBuiltinToolCall } from './src/services/ai';
 import type { Sticker } from './src/models/Sticker';
 import { chatContext } from './src/services/chatContext';
 import Store from './src/services/store';
@@ -100,6 +100,30 @@ class MockChatAdapter implements ChatAdapter {
 
   async loadChatById(id: string) {
     return [...(this.chats[await this.chatKey(id)] || [])];
+  }
+
+  async searchMessages({ text, user, from, to, limit = 30 }: { text?: string, user?: string, from?: number, to?: number, limit?: number }): Promise<SearchMessageHit[]> {
+    let userJid: string | undefined;
+    if (user) {
+      const u = await this.db.user.findById(user);
+      if (!u) throw Error(`Unknown user with id ${user}`);
+      userJid = u.whatsapp_jid;
+    }
+    const needle = text?.toLowerCase();
+    const hits: SearchMessageHit[] = [];
+    const seen = new Set<string>();
+    for (const [chat, messages] of Object.entries(this.chats)) {
+      for (const m of messages) {
+        if (m.text == null) continue;
+        if (needle && !m.text.toLowerCase().includes(needle)) continue;
+        if (userJid && m.user !== userJid) continue;
+        if (from != null && m.time < from) continue;
+        if (to != null && m.time > to) continue;
+        if (m.id) { if (seen.has(m.id)) continue; seen.add(m.id); }
+        hits.push({ id: m.id, time: m.time, text: m.text, user: m.user ?? null, chat });
+      }
+    }
+    return hits.sort((a, b) => b.time - a.time).slice(0, limit);
   }
 }
 

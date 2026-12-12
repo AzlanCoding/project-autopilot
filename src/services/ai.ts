@@ -71,6 +71,17 @@ export interface ChatAdapter {
   getGroupInfo(groupId: string): Promise<GroupInfo>;
   /** Load the chat history with a user id or group id, oldest first. */
   loadChatById(id: string): Promise<PreProccessChatMsg[]>;
+  /** Search messages across all chats by text, sender user id and/or a Unix-seconds time range. */
+  searchMessages(query: { text?: string, user?: string, from?: number, to?: number, limit?: number }): Promise<SearchMessageHit[]>;
+}
+
+/** A message found by search_messages. `user` is the sender's jid (or 'AI') and `chat` the chat's jid; the tool turns both into names, so Sofia never sees a jid. */
+export interface SearchMessageHit {
+  id?: string;
+  time: number;
+  text: string;
+  user: string | null;
+  chat: string;
 }
 
 export interface OutgoingFile {
@@ -247,6 +258,7 @@ export default class AI {
   fileTools: ExtendedDynamicStructuredTool[] = [];
   viewPdfPageTool?: ExtendedDynamicStructuredTool;
   readChatHistoryTool?: ExtendedDynamicStructuredTool;
+  searchMessagesTool?: ExtendedDynamicStructuredTool;
   chatAdapter?: ChatAdapter;
 
   // Week Tools
@@ -1118,6 +1130,45 @@ ${await message()}`,
       }
     }, "{id: string, limit?: number, after?: string}");
 
+    this.searchMessagesTool = new ExtendedDynamicStructuredTool({
+      name: "search_messages",
+      description: "Search your WhatsApp messages across all chats by text, sender (a user id from `user_list`), and/or a date range. At least one of `text`, `user`, `from` or `to` is required. Returns the most recent matches with who said them, in which chat, and when. Be discreet about sharing private chats with other people.",
+      schema: z.object({
+        text: z.string().optional().describe("[Optional] Words to look for in the message text (case-insensitive)."),
+        user: z.string().optional().describe("[Optional] Only messages from this user id (from `user_list`)."),
+        from: z.string().optional().describe("[Optional] Only messages at or after this date and time, ISO 8601 in Singapore Timezone, e.g. 2026-04-16T11:47:12+08:00."),
+        to: z.string().optional().describe("[Optional] Only messages at or before this date and time, ISO 8601 in Singapore Timezone."),
+        limit: z.number().int().min(1).max(100).optional().describe("[Optional] Maximum matches to return, defaults to 30 (most recent first)."),
+      }),
+      func: async (args) => {
+        const { text, user, from, to, limit = 30 } = args as any;
+        if (!text && !user && !from && !to) {
+          throw Error("Give at least one of text, user, from or to.");
+        }
+        // A time without an offset is taken as Singapore time, not the server's timezone
+        const parseTime = (s: string, field: string) => {
+          const t = moment.tz(s, moment.ISO_8601, SCHEDULE_TIMEZONE);
+          if (!t.isValid()) {
+            throw Error(`Invalid \`${field}\` "${s}", use ISO 8601 in Singapore Timezone, e.g. 2026-04-16T11:47:12+08:00`);
+          }
+          return Math.floor(t.valueOf() / 1000);
+        };
+        const hits = await adapter.searchMessages({ text, user, from: from ? parseTime(from, 'from') : undefined, to: to ? parseTime(to, 'to') : undefined, limit });
+        if (hits.length === 0) {
+          return "No messages matched.";
+        }
+        const names: { [jid: string]: string } = {};
+        const chatNames: { [jid: string]: string } = {};
+        const lines = [];
+        for (const h of hits) {
+          const sender = h.user === 'AI' ? 'You (Sofia)' : h.user ? (names[h.user] ??= await this.db.user.generateUserStringFromJid(h.user)) : 'Unknown User';
+          const chat = chatNames[h.chat] ??= h.chat.endsWith('@g.us') ? (await adapter.getGroupInfo(h.chat)).name : await this.db.user.generateUserStringFromJid(h.chat);
+          lines.push(`[${formatDateTime(h.time * 1000)}] ${sender} in ${chat}: ${h.text}`);
+        }
+        return lines.join('\n');
+      }
+    }, "{text?: string, user?: string, from?: string, to?: string, limit?: number}");
+
     this.sendPollTool = new ExtendedDynamicStructuredTool({
       name: "send_poll",
       description: "Send a WhatsApp poll, to the chat you are replying in or to another chat. Use it when you want people to vote (e.g. picking a date or a lunch spot), then check the votes later with `read_poll`.",
@@ -1167,7 +1218,7 @@ ${await message()}`,
 
     this.fileTools = createFileTools({ adapter, workspace: this.workspace, extracted: this.extractedImages });
     this.tools.push(...this.fileTools);
-    this.tools.push(this.sendMessageTool, this.listGroupsTool, this.getGroupInfoTool, this.readChatHistoryTool, this.sendStickerGifTool, this.viewMediaTool, this.readPdfTool, this.viewPdfPageTool, this.sendPollTool, this.readPollTool);
+    this.tools.push(this.sendMessageTool, this.listGroupsTool, this.getGroupInfoTool, this.readChatHistoryTool, this.searchMessagesTool, this.sendStickerGifTool, this.viewMediaTool, this.readPdfTool, this.viewPdfPageTool, this.sendPollTool, this.readPollTool);
     this.bindModel();
   }
 

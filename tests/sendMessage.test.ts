@@ -9,7 +9,7 @@ test('send_message labels only the first message as from the AI, like normal rep
   const ai = new AI({} as any, pino({ level: 'silent' }));
   ai.registerChatTools({
     sendMessage: async (id: string, text: string, label?: boolean) => { sent.push([id, text, label]); },
-    sendStickerGif: async () => { }, getMedia: async () => { throw Error('unused'); }, listGroups: async () => [], getGroupInfo: async () => { throw Error('unused'); }, sendFile: async () => { }, loadChatById: async () => [],
+    sendStickerGif: async () => { }, getMedia: async () => { throw Error('unused'); }, listGroups: async () => [], getGroupInfo: async () => { throw Error('unused'); }, sendFile: async () => { }, loadChatById: async () => [], searchMessages: async () => [],
     sendPoll: async () => 'unused', getPollResults: async () => null,
   });
   const result = await ai.sendMessageTool!.invoke({ id: 'john', messages: ['Hey John! 😄', 'Sofia here', 'Quick question', 'No rush!'] });
@@ -26,7 +26,7 @@ test('send_sticker_gif goes to the chat Sofia is replying in, or the chat given'
   const sticker = { id: 'stk_1', status: 'approved' };
   const ai = new AI({ stickers: { findById: async (id: string) => id == 'stk_1' ? sticker : null } } as any, pino({ level: 'silent' }));
   ai.registerChatTools({
-    sendMessage: async () => { }, getMedia: async () => { throw Error('unused'); }, listGroups: async () => [], getGroupInfo: async () => { throw Error('unused'); }, sendFile: async () => { }, loadChatById: async () => [],
+    sendMessage: async () => { }, getMedia: async () => { throw Error('unused'); }, listGroups: async () => [], getGroupInfo: async () => { throw Error('unused'); }, sendFile: async () => { }, loadChatById: async () => [], searchMessages: async () => [],
     sendPoll: async () => 'unused', getPollResults: async () => null,
     sendStickerGif: async (id: string, s: any) => { sent.push(`${s.id} -> ${id}`); },
   });
@@ -51,7 +51,7 @@ test('read_chat_history with `after` returns the earliest messages after that Si
   const ai = new AI({ user: { generateUserStringFromJid: async () => 'Mary' } } as any, pino({ level: 'silent' }));
   ai.registerChatTools({
     sendMessage: async () => { }, sendStickerGif: async () => { }, getMedia: async () => { throw Error('unused'); }, listGroups: async () => [], getGroupInfo: async () => { throw Error('unused'); }, sendFile: async () => { },
-    loadChatById: async () => history as any, sendPoll: async () => 'unused', getPollResults: async () => null,
+    loadChatById: async () => history as any, searchMessages: async () => [], sendPoll: async () => 'unused', getPollResults: async () => null,
   });
   const read = (args: object) => ai.readChatHistoryTool!.invoke({ id: 'mary', ...args }) as Promise<string>;
 
@@ -74,10 +74,38 @@ test('get_group_info formats the group, and only takes group ids', async () => {
   const ai = new AI({} as any, pino({ level: 'silent' }));
   ai.registerChatTools({
     sendMessage: async () => { }, sendStickerGif: async () => { }, getMedia: async () => { throw Error('unused'); }, listGroups: async () => [],
-    loadChatById: async () => [], sendPoll: async () => 'unused', getPollResults: async () => null,
+    loadChatById: async () => [], searchMessages: async () => [], sendPoll: async () => 'unused', getPollResults: async () => null,
     sendFile: async () => { },
     getGroupInfo: async (id: string) => ({ id, name: 'GDGoC NYP', description: '', participants: [{ name: 'Azlan', userId: 'u1', description: 'GDGoC member', admin: true }] }),
   });
   assert.match(await ai.getGroupInfoTool!.invoke({ group_id: '123@g.us' }) as string, /^Group Chat: GDGoC NYP \(123@g\.us\)\n.*\n.*\n- Azlan \(user ID u1\) \[admin\]: GDGoC member$/);
   await assert.rejects(ai.getGroupInfoTool!.invoke({ group_id: 'u1' }), /not a group id/);
+});
+
+test('search_messages needs a filter, parses times, and shows names not jids', async () => {
+  process.env.ALIBABA_API_KEY ||= 'test';
+  const ai = new AI({ user: { generateUserStringFromJid: async (jid: string) => jid.startsWith('6590000001') ? 'Mary (u-mary)' : 'Unknown User' } } as any, pino({ level: 'silent' }));
+  const queries: any[] = [];
+  ai.registerChatTools({
+    sendMessage: async () => { }, sendStickerGif: async () => { }, getMedia: async () => { throw Error('unused'); }, listGroups: async () => [], sendFile: async () => { }, loadChatById: async () => [],
+    getGroupInfo: async (id: string) => ({ id, name: 'IT2504', description: '', participants: [] }),
+    searchMessages: async (q: any) => {
+      queries.push(q);
+      return [
+        { id: 'm1', time: 1791550000, text: 'the test is Friday', user: '6590000001@s.whatsapp.net', chat: '123@g.us' },
+        { id: 'm2', time: 1791540000, text: 'bring a calculator', user: 'AI', chat: '6590000001@s.whatsapp.net' },
+      ];
+    },
+    sendPoll: async () => 'unused', getPollResults: async () => null,
+  });
+  await assert.rejects(ai.searchMessagesTool!.invoke({}), /at least one of text, user, from or to/);
+  await assert.rejects(ai.searchMessagesTool!.invoke({ from: 'yesterday' }), /Invalid `from`/);
+
+  const out = await ai.searchMessagesTool!.invoke({ text: 'test', from: '2026-10-09T00:00:00+08:00' }) as string;
+  assert.equal(queries[0].text, 'test');
+  assert.equal(typeof queries[0].from, 'number'); // ISO parsed to Unix seconds for the adapter
+  assert.match(out, /Mary \(u-mary\) in IT2504: the test is Friday/);
+  assert.match(out, /You \(Sofia\) in Mary \(u-mary\): bring a calculator/);
+  assert.equal(out.includes('@s.whatsapp.net'), false);
+  assert.equal(out.includes('123@g.us'), false);
 });
