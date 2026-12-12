@@ -28,15 +28,15 @@ export interface ModelImage {
   downscaled: boolean,
 }
 
-/** Runs ffmpeg on `input` (written to a temp file) and returns the output file's contents. */
-async function ffmpeg(input: Buffer, inputExt: string, outputExt: string, args: string[]): Promise<Buffer> {
+/** Runs ffmpeg on `input` (written to a temp file) and returns the output file's contents. `inputArgs` go before `-i`. */
+async function ffmpeg(input: Buffer, inputExt: string, outputExt: string, args: string[], inputArgs: string[] = []): Promise<Buffer> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sofia-media-'));
   try {
     const inFile = path.join(dir, `in.${inputExt}`);
     const outFile = path.join(dir, `out.${outputExt}`);
     await fs.writeFile(inFile, input);
     // One thread keeps ffmpeg's peak memory around 75MB (it scales with the thread count)
-    await execFileAsync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-threads', '1', '-i', inFile, '-threads', '1', ...args, outFile], { timeout: 120_000 });
+    await execFileAsync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-threads', '1', ...inputArgs, '-i', inFile, '-threads', '1', ...args, outFile], { timeout: 120_000 });
     return await fs.readFile(outFile);
   }
   catch (e: any) {
@@ -98,16 +98,36 @@ export interface ModelVideo {
 }
 
 /**
- * Prepares a GIF or video for the vision model as a whole mp4, so it sees the motion and not just the first frame.
- * Returns null if it is too big to send as base64.
+ * Prepares a GIF, animated sticker or video for the vision model as a whole mp4, so it sees the motion and not just
+ * the first frame. Returns null if it is too big to send as base64.
  */
 export async function toModelVideo(buffer: Buffer, mime: string): Promise<ModelVideo | null> {
-  const mp4 = mime == 'video/mp4' ? buffer : await toGifMp4(buffer, mime);
+  const mp4 = await toVisionMp4(buffer, mime);
   const base64 = mp4.toString('base64');
   if (base64.length >= MODEL_VIDEO_MAX_BASE64) {
     return null;
   }
   return { videoUrl: `data:video/mp4;base64,${base64}` };
+}
+
+/**
+ * Converts an animation to an mp4 the vision model accepts: it rejects videos under 2 seconds or outside 15-60 fps,
+ * and stickers are often shorter than that, so the animation is looped to 3 seconds at 15 fps. Animated WebP is
+ * decoded with sharp to a GIF first, because ffmpeg's own webp decoder fails on some stickers ("image data not found").
+ */
+async function toVisionMp4(buffer: Buffer, mime: string): Promise<Buffer> {
+  let input = buffer;
+  let ext = mime == 'image/gif' ? 'gif' : mime.split('/')[1] || 'mp4';
+  if (mime == 'image/webp') {
+    input = await sharp(buffer, { animated: true }).gif().toBuffer();
+    ext = 'gif';
+  }
+  return ffmpeg(input, ext, 'mp4', [
+    '-t', '3',
+    '-an', '-movflags', '+faststart', '-pix_fmt', 'yuv420p',
+    '-vf', "fps=15,scale='min(720,iw)':-2:flags=lanczos,pad=ceil(iw/2)*2:ceil(ih/2)*2",
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28',
+  ], ['-stream_loop', '-1']);
 }
 
 /** Converts an image (png, jpeg, webp, GIF, animated or not) into a 512x512 WhatsApp sticker webp. */

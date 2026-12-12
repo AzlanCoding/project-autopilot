@@ -130,8 +130,13 @@ export class StickerService {
 
   /** Writes a description of a sticker or GIF with the vision model. GIFs are sent as a video (first frame if too big). */
   async describe(buffer: Buffer, mime: string, kind: StickerKind) {
-    // Animated stickers go as a video too (like GIFs), so the model sees the whole motion, not just the first frame
-    const video = kind == 'gif' || await isAnimated(buffer, mime) ? await toModelVideo(buffer, mime) : null;
+    // Animated stickers go as a video too (like GIFs), so the model sees the whole motion, not just the first frame.
+    // If a video can't be made (e.g. ffmpeg can't read the file), fall back to the first frame rather than failing.
+    const moving = kind == 'gif' || await isAnimated(buffer, mime);
+    const video = moving ? await toModelVideo(buffer, mime).catch(e => {
+      this.logger.warn(e, `Couldn't make a video of the ${kind} to describe it, using the first frame`);
+      return null;
+    }) : null;
     return describeStickerGif(video ?? await toModelImage(buffer, mime), kind);
   }
 

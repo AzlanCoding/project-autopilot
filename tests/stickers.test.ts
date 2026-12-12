@@ -148,6 +148,26 @@ test('animated stickers and GIFs are described from the whole animation, static 
   }
 });
 
+test('describe falls back to the first frame when a video cannot be made', async () => {
+  const original = { isAnimated: media.isAnimated, toModelVideo: media.toModelVideo, toModelImage: media.toModelImage, describeStickerGif: vision.describeStickerGif };
+  const path: string[] = [];
+  Object.assign(media, {
+    isAnimated: async () => true,
+    toModelVideo: async () => { throw Error('ffmpeg cannot read it'); },
+    toModelImage: async () => { path.push('image'); return { dataUrl: 'data:image/png;base64,x', animated: true, width: 1, height: 1, downscaled: false }; },
+  });
+  Object.assign(vision, { describeStickerGif: async (m: any) => { path.push('videoUrl' in m ? 'saw-video' : 'saw-image'); return 'a description'; } });
+  try {
+    const { stickers } = await setup();
+    assert.equal(await stickers.describe(Buffer.from('x'), 'image/webp', 'sticker'), 'a description');
+    assert.deepEqual(path, ['image', 'saw-image']); // fell back to the first frame instead of throwing
+  }
+  finally {
+    Object.assign(media, { isAnimated: original.isAnimated, toModelVideo: original.toModelVideo, toModelImage: original.toModelImage });
+    Object.assign(vision, { describeStickerGif: original.describeStickerGif });
+  }
+});
+
 test('phone numbers become the WhatsApp jid the bot looks users up by', () => {
   assert.equal(toWhatsappJid('+65 9123 4567'), '6591234567@s.whatsapp.net');
   assert.equal(toWhatsappJid('6591234567'), '6591234567@s.whatsapp.net');
