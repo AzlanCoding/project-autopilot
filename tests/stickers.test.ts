@@ -8,6 +8,8 @@ import sharp from 'sharp';
 import { StickerService } from '../src/services/stickerService';
 import { startWebServer, toWhatsappJid } from '../src/services/webServer';
 import { describeContent } from '../src/services/botService';
+import * as media from '../src/utils/media';
+import * as vision from '../src/utils/vision';
 
 /** In-memory stand-ins for the Sequelize model and Milvus. */
 function fakeStore() {
@@ -112,6 +114,37 @@ test('the web UI needs the password and rejects files that cannot become a stick
   }
   finally {
     server.close();
+  }
+});
+
+test('animated stickers and GIFs are described from the whole animation, static stickers from a frame', async () => {
+  // Spy on the media/vision helpers (shared module objects) so no ffmpeg or vision API is needed
+  const original = { isAnimated: media.isAnimated, toModelVideo: media.toModelVideo, toModelImage: media.toModelImage, describeStickerGif: vision.describeStickerGif };
+  const path: string[] = [];
+  let animated = false;
+  Object.assign(media, {
+    isAnimated: async () => animated,
+    toModelVideo: async () => { path.push('video'); return { videoUrl: 'data:video/mp4;base64,x' }; },
+    toModelImage: async () => { path.push('image'); return { dataUrl: 'data:image/png;base64,x', animated, width: 1, height: 1, downscaled: false }; },
+  });
+  Object.assign(vision, { describeStickerGif: async (m: any) => { path.push('videoUrl' in m ? 'saw-video' : 'saw-image'); return 'a description'; } });
+  try {
+    const { stickers } = await setup();
+    const buf = Buffer.from('x');
+    animated = true;
+    await stickers.describe(buf, 'image/webp', 'sticker');
+    assert.deepEqual(path, ['video', 'saw-video']); // animated sticker -> the model sees the motion
+    path.length = 0;
+    await stickers.describe(buf, 'image/webp', 'gif');
+    assert.deepEqual(path, ['video', 'saw-video']); // GIFs always go as video
+    path.length = 0;
+    animated = false;
+    await stickers.describe(buf, 'image/webp', 'sticker');
+    assert.deepEqual(path, ['image', 'saw-image']); // static sticker -> a single frame
+  }
+  finally {
+    Object.assign(media, { isAnimated: original.isAnimated, toModelVideo: original.toModelVideo, toModelImage: original.toModelImage });
+    Object.assign(vision, { describeStickerGif: original.describeStickerGif });
   }
 });
 
