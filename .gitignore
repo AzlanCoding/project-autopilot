@@ -9,3 +9,4 @@ volumes/*
 *.log
 .claude
 logs/
+.qwen

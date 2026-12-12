@@ -33,7 +33,7 @@ her features (see `notes/sofia-personality.md` and the system prompt).
   Sofia's chats can instead go to another Responses API provider (`CHAT_BASE_URL` / `CHAT_API_KEY`, e.g. DeepSeek);
   embeddings, the decision model and sticker descriptions always stay on Model Studio.
   Chat uses the **Responses API**, streamed (`CHAT_MODEL`, default `qwen3.8-flash`). Embeddings are `text-embedding-v4`
-  (2048 dims). Group reply and unfinished-reply checks use the decision model (`decision-model-preview`, `/systemone`).
+  (2048 dims). Group reply and unfinished-reply checks use the decision model (`decision-model`, `/systemone`).
 - **Data:** PostgreSQL through Sequelize (`SQL_DATABASE_URL`), Milvus for vectors (`memories_vectors`, `sticker_vectors`).
 - **Deploy:** Docker (`docker compose up -d --build`), host networking, `.env` and `assets/` mounted, `TZ=Asia/Singapore`.
 

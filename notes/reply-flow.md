@@ -80,7 +80,7 @@ same sender (the latest 3 blocks; only the latest block after a restart), each j
 
 1. Any block @mentions Sofia → **reply** (`@mentioned`).
 2. Any block says "sofia" → **reply** (`named`).
-3. Otherwise each block goes to the decision model (`decision-model-preview`, in parallel), which answers `addressee`,
+3. Otherwise each block goes to the decision model (`decision-model`, in parallel), which answers `addressee`,
    `kind`, `continues_sofia_thread` and `sofia_can_help`. Sofia replies if **any** block calls for it:
    - **Meant for Sofia** if it quotes her message, `addressee=sofia` ≥ 0.5, or she spoke recently and
      `continues_sofia_thread` ≥ 0.7. Then she replies if `school_question + social_question + request + emotional` ≥ 0.5,

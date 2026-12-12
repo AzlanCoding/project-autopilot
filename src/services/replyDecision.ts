@@ -1,12 +1,12 @@
 import { MODELSTUDIO_BASE_URL } from '../config/modelStudio';
 
 /**
- * Decides whether Sofia should reply in a group chat using Alibaba Model Studio's decision model (`decision-model-preview`).
+ * Decides whether Sofia should reply in a group chat using Alibaba Model Studio's decision model (`decision-model`).
  * The model answers each question independently with probabilities, the answers are combined in `decideFromAnswers`.
  * Tested against hand written group chats in `tests/replyDecision.test.ts` (set `LIVE_TESTS=true` to run them against the API).
  */
 
-export const DECISION_MODEL = 'decision-model-preview';
+export const DECISION_MODEL = 'decision-model';
 
 export interface DecisionMsg {
   /** Display name of the sender, `null` for Sofia's own messages. */
