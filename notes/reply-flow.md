@@ -15,7 +15,7 @@ flowchart TD
     D -- RUNNING --> P[Queue as pending, runs after the current reply,<br/>and flag the running reply]
     E & E2 --> F{Anyone typing?}
     F -- yes, under 30s since first message --> F
-    F -- no / 30s cap --> G[Run: load chat, find unseen messages, mark seen]
+    F -- no / 30s cap --> G[Run: load chat, reload if the triggering<br/>message isn't in the store yet,<br/>find unseen messages, mark seen]
     G --> H{Any unseen messages?}
     H -- no --> X2[Nothing to do]
     H -- yes --> I{Group chat?}
@@ -70,10 +70,15 @@ the buffer while someone else is still typing.
 When the buffer runs, the chat history is loaded and Sofia's last seen message for the chat is looked up. `loadChat`
 loads a private chat under both its phone number jid and its LID, keeping one copy of a message stored under both: a
 duplicate would replay its tool call trail twice, and Model Studio rejects the repeated item ids (400 "Duplicate
-message id"). Unseen messages are the ones from other people after it; they can sit between Sofia's own messages if
-they were sent while she was replying, and `formatHistory` moves those after her reply with a note so they don't look
-answered. After a restart there is no record, so the messages after Sofia's last message count as unseen
-(`known: false`). The newest message is then marked seen. No unseen messages means no reply.
+message id"). The load goes through `loadChatForReply`: if the message that triggered the run isn't in the loaded
+history, it waits 2s and reloads, up to three times. The bottle writes through a serialized queue, and on a slow host
+its insert can commit after the 3s buffer fires — without the reload the run finds nothing unseen and silently drops
+the message forever (two prod incidents on 2026-12-13). Unseen messages are the ones from other people after the seen
+marker; they can sit between Sofia's own messages if they were sent while she was replying, and `formatHistory` moves
+those after her reply with a note so they don't look answered. After a restart there is no record, so the messages
+after Sofia's last message count as unseen (`known: false`). The newest message is then marked seen. No unseen messages
+means no reply, logged as `Nothing unseen in <chat>` with the triggering message id, whether it was in the history, and
+the seen marker.
 
 ## 4. Group chats: should Sofia reply at all? (`replyDecision.ts`)
 

@@ -194,6 +194,37 @@ test('searchMessages filters by text, sender and time, dedupes, newest first', a
   await assert.rejects(bot.searchMessages({ user: 'nope' }), /Unknown user with id nope/);
 });
 
+test('a buffered reply reloads the chat until its triggering message is in the store', async () => {
+  const bot = setup();
+  (bot as any).storeReloadDelayMs = 0;
+  const trigger = msg('azlan', 'can u search up on products like dots');
+  let loads = 0;
+  // The bottle's insert commits after the first read: without the reload the run finds nothing unseen and drops it
+  (bot as any).loadChat = async () => {
+    loads++;
+    return loads == 1 ? [] : [trigger];
+  };
+  const history = await bot.loadChatForReply('100000000000001@lid', '6590000001@s.whatsapp.net', trigger.id);
+  assert.equal(loads, 2);
+  assert.deepEqual(history.map(m => m.id), [trigger.id]);
+
+  // Already in the store: one load, no waiting
+  loads = 0;
+  (bot as any).loadChat = async () => { loads++; return [trigger]; };
+  await bot.loadChatForReply('100000000000001@lid', '6590000001@s.whatsapp.net', trigger.id);
+  assert.equal(loads, 1);
+});
+
+test('reloading stops after three attempts when the message never lands in the store', async () => {
+  const bot = setup();
+  (bot as any).storeReloadDelayMs = 0;
+  let loads = 0;
+  (bot as any).loadChat = async () => { loads++; return []; };
+  const history = await bot.loadChatForReply('100000000000001@lid', '6590000001@s.whatsapp.net', 'missing');
+  assert.equal(loads, 4); // first read + three reloads
+  assert.deepEqual(history, []);
+});
+
 test('a message stored under both the phone number and lid jid is loaded once, so its tool calls are replayed once', async () => {
   const bot = setup();
   const stored = (id: string, text: string, fromMe: boolean, time: number): any => ({

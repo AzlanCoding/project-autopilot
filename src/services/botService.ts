@@ -133,6 +133,8 @@ export class SofiaBot implements ChatAdapter {
   private groupInfoCache = new Map<string, { at: number, info: GroupInfo }>();
   /** Chat id -> the newest message Sofia has seen (replied to, chose not to reply to, or saw mid-reply). In memory only. */
   private lastSeen: { [chatId: string]: { id?: string, time: number } | undefined } = {};
+  /** Wait before reloading a chat whose triggering message hasn't landed in the store yet, see `loadChatForReply`. */
+  private storeReloadDelayMs = 2000;
   private saveAuthState?: () => Promise<any>;
   private bottleDataSource?: Awaited<ReturnType<Awaited<ReturnType<typeof BaileysBottle.init>>['createStore']>>['_ds'];
 
@@ -317,7 +319,7 @@ export class SofiaBot implements ChatAdapter {
                         const isGroup = msg.key.remoteJid!.endsWith('@g.us');
                         let stopTyping: (() => Promise<void>) | undefined;
                         try {
-                          const chatHistory = await this.loadChat(msg.key.remoteJid!, msg.key.remoteJidAlt);
+                          const chatHistory = await this.loadChatForReply(msg.key.remoteJid!, msg.key.remoteJidAlt, msg.key.id);
                           const unseen = this.unseenMessages(msg.key.remoteJid!, chatHistory);
                           this.markSeen(msg.key.remoteJid!, chatHistory);
                           if (unseen.messages.length) {
@@ -418,9 +420,12 @@ export class SofiaBot implements ChatAdapter {
                               }
                             }
                           }
+                          else {
+                            this.logger.info({ triggerId: msg.key.id, inHistory: chatHistory.some(m => m.id === msg.key.id), seen: this.lastSeen[msg.key.remoteJid!] }, `Nothing unseen in ${msg.key.remoteJid}, not replying`);
+                          }
                         }
                         catch (e) {
-                          this.logger.error(e);
+                          this.logger.error(e, `Reply failed in ${msg.key.remoteJid}`);
                         }
                         finally {
                           await stopTyping?.();
@@ -608,6 +613,21 @@ export class SofiaBot implements ChatAdapter {
       return text.slice(0, 48) + "..."
     }
     return text;
+  }
+
+  /**
+   * Loads the chat for a buffered reply, reloading while the message that triggered the run is missing. The bottle
+   * writes through a serialized queue, and on a slow host its insert can commit after the 3s buffer fires: the run
+   * then finds nothing unseen and silently drops the message forever (two prod incidents on 2026-12-13).
+   */
+  async loadChatForReply(remoteJid: string, remoteJidAlt?: string | null, triggerId?: string | null): Promise<PreProccessChatMsg[]> {
+    let history = await this.loadChat(remoteJid, remoteJidAlt ?? undefined);
+    for (let attempt = 1; attempt <= 3 && triggerId && !history.some(m => m.id === triggerId); attempt++) {
+      this.logger.info(`Message ${triggerId} not in the store yet, reloading ${remoteJid} (${attempt}/3)`);
+      await new Promise(resolve => setTimeout(resolve, this.storeReloadDelayMs));
+      history = await this.loadChat(remoteJid, remoteJidAlt ?? undefined);
+    }
+    return history;
   }
 
   public async loadChat(remoteJid: string, remoteJidAlt?: string): Promise<PreProccessChatMsg[]> {
