@@ -623,6 +623,20 @@ export class SofiaBot implements ChatAdapter {
       more.forEach(m => m.key.id && this.mediaIndex.set(m.key.id, remoteJid));
       messages = [...messages, ...more];
     }
+    // The same message can be stored under both jids (e.g. history pushed from the phone after a re-link). Keep one
+    // copy: a duplicate replays its tool call trail twice, and Model Studio rejects the repeated item ids with a 400
+    // "Duplicate message id" (2026-12-13). `searchMessages` dedupes for the same reason.
+    const seenIds = new Set<string>();
+    messages = messages.filter(m => {
+      if (!m.key.id) {
+        return true;
+      }
+      if (seenIds.has(m.key.id)) {
+        return false;
+      }
+      seenIds.add(m.key.id);
+      return true;
+    });
     const parseMentions = async (m: WAMessage | proto.IMessage, text?: string | null) => {
       if (!text) {
         return text;

@@ -193,3 +193,26 @@ test('searchMessages filters by text, sender and time, dedupes, newest first', a
   assert.deepEqual((await bot.searchMessages({ from: 200, to: 300 })).map(h => h.id), ['c', 'b']);
   await assert.rejects(bot.searchMessages({ user: 'nope' }), /Unknown user with id nope/);
 });
+
+test('a message stored under both the phone number and lid jid is loaded once, so its tool calls are replayed once', async () => {
+  const bot = setup();
+  const stored = (id: string, text: string, fromMe: boolean, time: number): any => ({
+    key: { id, fromMe, remoteJid: '6590000001@s.whatsapp.net' },
+    message: { conversation: text },
+    messageTimestamp: time,
+  });
+  const pnChat = [stored('a', 'sofia when is the test', false, 1791550000)];
+  const lidChat = [stored('a', 'sofia when is the test', false, 1791550000), stored('b', 'Friday!', true, 1791550060)]; // 'a' under the lid jid too
+  bot.store = { messages: { all: async (jid: string) => jid == '100000000000001@lid' ? lidChat : pnChat } } as any;
+  bot.sock = {} as any;
+
+  const history = await bot.loadChat('100000000000001@lid', '6590000001@s.whatsapp.net');
+  assert.deepEqual(history.map(m => m.id), ['a', 'b']);
+
+  // A duplicate would replay the trail after 'a' twice, and Model Studio rejects the repeated item ids (400)
+  (bot.db.user as any).store.toolCallHist.trailsFor = async () => new Map([['a', [
+    { data: { type: 'function_call', id: 'msg_1', call_id: 'c1', name: 'assignment_list', arguments: '{}' }, createdAt: null },
+  ]]]);
+  const [formatted] = await bot.formatHistory(history, []);
+  assert.equal(formatted.filter(i => i.type == 'function_call').length, 1);
+});

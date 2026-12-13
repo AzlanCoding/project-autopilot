@@ -67,11 +67,13 @@ the buffer while someone else is still typing.
 
 ## 3. What Sofia hasn't seen yet (`unseenMessages`, `markSeen`)
 
-When the buffer runs, the chat history is loaded and Sofia's last seen message for the chat is looked up. Unseen messages
-are the ones from other people after it; they can sit between Sofia's own messages if they were sent while she was
-replying, and `formatHistory` moves those after her reply with a note so they don't look answered. After a restart there
-is no record, so the messages after Sofia's last message count as unseen (`known: false`). The newest message is then
-marked seen. No unseen messages means no reply.
+When the buffer runs, the chat history is loaded and Sofia's last seen message for the chat is looked up. `loadChat`
+loads a private chat under both its phone number jid and its LID, keeping one copy of a message stored under both: a
+duplicate would replay its tool call trail twice, and Model Studio rejects the repeated item ids (400 "Duplicate
+message id"). Unseen messages are the ones from other people after it; they can sit between Sofia's own messages if
+they were sent while she was replying, and `formatHistory` moves those after her reply with a note so they don't look
+answered. After a restart there is no record, so the messages after Sofia's last message count as unseen
+(`known: false`). The newest message is then marked seen. No unseen messages means no reply.
 
 ## 4. Group chats: should Sofia reply at all? (`replyDecision.ts`)
 
